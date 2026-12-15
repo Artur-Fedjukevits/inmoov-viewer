@@ -45,7 +45,8 @@ func _initialize() -> void:
 	# eye window: off at startup, its own stream, L/R switch, both windows on screen and not overlapping
 	var ev: CameraView = main.eye_view
 	check(not ev.visible and ev.url == "", "eye window hidden and not connected at startup")
-	main._url.text = host
+	main._robot_host = host
+	main._url.text = "192.0.2.1"                # edited after “Connect”: must not be used
 	main._conn_btn.text = "Disconnect"          # as after “Connect”, without rosbridge
 	main._cam_toggle.button_pressed = false
 	main._cam_toggle.button_pressed = true
@@ -68,7 +69,9 @@ func _initialize() -> void:
 		check(not a.intersects(b) and vp.encloses(a) and vp.encloses(b), "layout: %s %s" % [a, b])
 		if large != null:
 			check(large.size.x > (ev if large == cv else cv).size.x, "the tapped window is the large one")
+	check(ev._view.texture != null, "left eye picture shown")
 	ev.set_source(1)
+	check(ev._view.texture == null, "switching the eye clears the old picture")
 	await create_timer(2.0).timeout
 	check(ev.url.ends_with("/eye_right") and ev.is_streaming(), "switched to the right eye")
 	main._eye_toggle.button_pressed = false

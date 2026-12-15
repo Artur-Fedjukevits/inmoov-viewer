@@ -62,7 +62,7 @@ The app expects this on the robot side (not included in this repository):
 In the app: **Robot** tab → enter the robot's IP → **Connect**. All angles on the wire are URDF radians.
 
 To try it without a robot, `tests/mock_camera_ws.py` serves a fake video stream
-(`pip install websockets pillow`, then enter your PC's IP in the app). `tests/link_test.gd` is an end-to-end test
+(`pip install 'websockets>=14' pillow`, then enter your PC's IP in the app). `tests/link_test.gd` is an end-to-end test
 against a mock rosbridge robot that you need to provide.
 
 ## Updating the robot model

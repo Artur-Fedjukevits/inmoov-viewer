@@ -152,6 +152,9 @@ func set_source(i: int) -> void:
 	source = i
 	if _source_btn != null:
 		_source_btn.text = sources[i][0]
+	_tex = null                     # the other camera's picture must not stay under the new label
+	if _view != null:
+		_view.texture = null
 	if _want_open:
 		connect_to(_host, _port)
 

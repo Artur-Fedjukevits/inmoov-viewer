@@ -58,6 +58,7 @@ var camera_view: CameraView
 var eye_view: CameraView        ## eye cameras (L/R button in its title), under camera_view
 var _cam_toggle: CheckButton
 var _eye_toggle: CheckButton
+var _robot_host := ""           ## address taken at “Connect”: the field may be edited afterwards
 
 var _sliders := {}
 var _rows := {}              ## joint -> row (PanelContainer), for highlighting
@@ -908,11 +909,12 @@ func _on_connect_pressed() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("link", "url", _url.text.strip_edges())
 	cfg.save(SETTINGS)
-	link.connect_to(_url.text)
+	_robot_host = _url.text
+	link.connect_to(_robot_host)
 	if _cam_toggle.button_pressed:
-		camera_view.connect_to(_url.text)
+		camera_view.connect_to(_robot_host)
 	if _eye_toggle.button_pressed:
-		eye_view.connect_to(_url.text)
+		eye_view.connect_to(_robot_host)
 	_conn_btn.text = "Disconnect"
 
 
@@ -921,7 +923,7 @@ func _on_cam_toggled(on: bool, view: CameraView) -> void:
 	view.visible = on
 	_layout()
 	if on and _conn_btn.text == "Disconnect":
-		view.connect_to(_url.text)
+		view.connect_to(_robot_host)
 	elif not on:
 		view.disconnect_stream()
 

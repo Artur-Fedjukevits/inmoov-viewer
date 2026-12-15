@@ -5,7 +5,7 @@
 """Mock robot video stream: ws://0.0.0.0:9091, each frame is one binary JPEG 640×480 message, 15 fps, q80.
 The path picks the camera: / = OAK-D (640×480), /eye_left and /eye_right (1280×960).
 A slow client skips frames (each client has a queue of 1 frame).
-  pip install websockets pillow;  python3 mock_camera_ws.py [--port 9091] [--fps 15]
+  pip install 'websockets>=14' pillow;  python3 mock_camera_ws.py [--port 9091] [--fps 15]
 """
 import argparse, asyncio, io, time, math
 from PIL import Image, ImageDraw
