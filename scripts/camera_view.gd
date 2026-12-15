@@ -2,7 +2,7 @@
 # Author: Artur-Fedjukevits
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Robot camera video window (OAK-D Lite) — on the right, over the 3D view.
+## Robot camera video window (OAK-D Lite or an eye camera) — on the right, over the 3D view.
 ##
 ## The robot sends each frame as a single binary WebSocket message (ws://<ip>:9091), as is:
 ## JPEG (default), PNG or WebP — the format is detected by its signature.
@@ -10,19 +10,28 @@
 ## (the rest are dropped without decoding) — latency does not build up.
 ##
 ##   var cv := CameraView.new(); layer.add_child(cv); cv.connect_to("192.168.10.202")
+##
+## The URL path picks the camera. With `sources` set, a button in the title switches between them:
+##   cv.title_text = "Eye"; cv.sources = [["L", "eye_left"], ["R", "eye_right"]]
 class_name CameraView
 extends PanelContainer
 
 signal stream_state_changed(text: String)
 signal frame_received(size: Vector2i)
+signal size_toggled                 ## the user tapped the picture: compact <-> large
 
 const DEFAULT_PORT := 9091
+const TITLE_H := 40.0
 const SIZES := [360.0, 560.0]       ## window width: compact / large (tap the picture)
 
 @export var reconnect_interval := 2.0
 ## Window insets from the right/top screen edge (main.gd accounts for the cutout and rounded corners).
 var inset_right := 8.0
 var inset_top := 8.0
+var max_height := INF               ## the window shrinks to fit (two windows share the screen height)
+var title_text := "Camera"          ## set before add_child
+var sources: Array = []             ## [[button text, URL path], ...]; empty = the default stream
+var source := 0                     ## index in sources
 
 var url := ""
 var frames := 0                     ## frames decoded since connecting
@@ -40,6 +49,9 @@ var _img := Image.new()
 var _view: TextureRect
 var _status: Label
 var _hint: Label
+var _source_btn: Button
+var _host := ""
+var _port := DEFAULT_PORT
 var _size_idx := 0
 var _stat_acc := 0.0
 var _stat_frames := 0
@@ -49,7 +61,13 @@ var _kbps := 0.0
 
 
 func _init() -> void:
-	# A 640×480 JPEG q80 frame is ≈ 30–80 KB, while the default receive buffer is 64 KB — frames would not get through.
+	_new_socket()
+
+
+func _new_socket() -> void:
+	_ws.close()
+	_ws = WebSocketPeer.new()
+	# Frames are ≈ 30–80 KB (OAK-D) and ≈ 115 KB (eyes, 1280×960), while the default receive buffer is 64 KB — they would not get through.
 	_ws.inbound_buffer_size = 4 * 1024 * 1024
 	_ws.max_queued_packets = 64
 
@@ -70,8 +88,15 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	box.add_child(head)
 	var title := Label.new()
-	title.text = "Camera"
+	title.text = title_text
 	head.add_child(title)
+	if sources.size() > 1:
+		_source_btn = Button.new()
+		_source_btn.text = sources[source][0]
+		_source_btn.custom_minimum_size = Vector2(56, 40)
+		_source_btn.focus_mode = Control.FOCUS_NONE
+		_source_btn.pressed.connect(func(): set_source((source + 1) % sources.size()))
+		head.add_child(_source_btn)
 	_status = Label.new()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -102,7 +127,8 @@ func _ready() -> void:
 
 
 ## host: "192.168.10.202", "ws://192.168.10.202:9090" (port is replaced with 9091) or a full ws://host:port.
-static func make_url(host: String, port := DEFAULT_PORT) -> String:
+## path: camera on the robot ("eye_left", "eye_right"); "" = OAK-D.
+static func make_url(host: String, port := DEFAULT_PORT, path := "") -> String:
 	var h := host.strip_edges()
 	for p in ["ws://", "wss://", "http://"]:
 		if h.begins_with(p):
@@ -110,13 +136,24 @@ static func make_url(host: String, port := DEFAULT_PORT) -> String:
 	h = h.get_slice("/", 0)
 	if h.contains(":"):
 		h = h.get_slice(":", 0)
-	return "ws://%s:%d" % [h, port]
+	return "ws://%s:%d" % [h, port] + ("/" + path if path != "" else "")
 
 
 func connect_to(host_or_url: String, port := DEFAULT_PORT) -> void:
-	url = make_url(host_or_url, port)
+	_host = host_or_url
+	_port = port
+	url = make_url(_host, _port, sources[source][1] if not sources.is_empty() else "")
 	_want_open = true
 	_open()
+
+
+## Switch to another camera of `sources`; reconnects if the stream is on.
+func set_source(i: int) -> void:
+	source = i
+	if _source_btn != null:
+		_source_btn.text = sources[i][0]
+	if _want_open:
+		connect_to(_host, _port)
 
 
 func disconnect_stream() -> void:
@@ -132,7 +169,8 @@ func is_streaming() -> bool:
 
 func _open() -> void:
 	frames = 0; dropped = 0; bad = 0; last_frame_msec = -1
-	_ws.close()
+	_was_open = false
+	_new_socket()           # a closing socket cannot be reused until its handshake ends
 	var err := _ws.connect_to_url(url)
 	if err != OK:
 		_set_state("error %d" % err, "Could not open %s" % url)
@@ -243,8 +281,8 @@ func _on_view_input(e: InputEvent) -> void:
 		accept_event()
 		return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		_size_idx = (_size_idx + 1) % SIZES.size()
-		_apply_size()
+		set_large(_size_idx == 0)
+		size_toggled.emit()
 		accept_event()
 
 
@@ -252,9 +290,18 @@ func _apply_size() -> void:
 	apply_layout()
 
 
+func set_large(on: bool) -> void:
+	_size_idx = 1 if on else 0
+	_apply_size()
+
+
+func is_large() -> bool:
+	return _size_idx == 1
+
+
 func apply_layout() -> void:
-	var w: float = SIZES[_size_idx]
-	var h := w * 3.0 / 4.0 + 40.0       # 4:3 + title
+	var w: float = minf(SIZES[_size_idx], (max_height - TITLE_H) * 4.0 / 3.0)
+	var h := w * 3.0 / 4.0 + TITLE_H    # 4:3 + title
 	offset_left = -w - inset_right
 	offset_right = -inset_right
 	offset_top = inset_top

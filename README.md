@@ -20,7 +20,8 @@ pose it, check self-collisions, record gestures, and — optionally — mirror o
   (see [GESTURES.md](GESTURES.md)).
 - **Robot link** (rosbridge): *Mirror* (model follows the real robot), *Control* (sliders drive the robot) and
   *Calibration* (fit the servo↔URDF table).
-- **Camera window**: live video from the robot's OAK-D Lite over a WebSocket (JPEG/PNG/WebP frames).
+- **Camera windows**: live video from the robot's OAK-D Lite and, with the "Eye camera" switch, from an eye camera
+  (L/R button) over a WebSocket (JPEG/PNG/WebP frames). Tap a picture to enlarge it.
 - Orbit camera with mouse and multi-touch (1 finger rotate, 2 fingers pinch/pan).
 
 ## Project layout
@@ -55,7 +56,8 @@ The app expects this on the robot side (not included in this repository):
 - `rosbridge_websocket` on port 9090;
 - a `urdf_bridge` node that converts between servo degrees and URDF radians using a `servo_urdf_map.yaml` table
   and provides `/urdf_joint_states`, `/urdf_joint_cmd` and the calibration services;
-- optionally a WebSocket video server on port 9091 (640×480, ~15 fps, one binary JPEG per message).
+- optionally a WebSocket video server on port 9091 (~15 fps, one binary JPEG per message). The URL path picks the
+  camera: none = OAK-D, `/eye_left` and `/eye_right` = the eye cameras.
 
 In the app: **Robot** tab → enter the robot's IP → **Connect**. All angles on the wire are URDF radians.
 

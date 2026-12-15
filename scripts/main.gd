@@ -55,7 +55,9 @@ const PAGES := [
 
 var link: RobotLink
 var camera_view: CameraView
+var eye_view: CameraView        ## eye cameras (L/R button in its title), under camera_view
 var _cam_toggle: CheckButton
+var _eye_toggle: CheckButton
 
 var _sliders := {}
 var _rows := {}              ## joint -> row (PanelContainer), for highlighting
@@ -154,10 +156,36 @@ func _layout() -> void:
 	_panel.offset_top = ins.y + MARGIN
 	_panel.offset_right = _panel.offset_left + minf(PANEL_W, vp.x * 0.62)
 	_panel.offset_bottom = -(ins.w + MARGIN)
-	camera_view.inset_right = ins.z + MARGIN
-	camera_view.inset_top = ins.y + MARGIN
-	camera_view.apply_layout()
+	_layout_cameras(ins, vp.y)
 	(cam as Node).call("set_left_inset", _panel.offset_right + MARGIN)
+
+
+## Camera windows one under the other on the right. The large one gets its full size, the other the rest of the height.
+func _layout_cameras(ins: Vector4, vp_h: float) -> void:
+	var shown: Array[CameraView] = []
+	for v: CameraView in [camera_view, eye_view]:
+		if v.visible:
+			shown.append(v)
+	var total := vp_h - ins.y - ins.w - 2.0 * MARGIN
+	var top := ins.y + MARGIN
+	for v in shown:
+		v.max_height = total
+		if shown.size() == 2:
+			var other := shown[1] if v == shown[0] else shown[0]
+			var half := (total - MARGIN) / 2.0
+			var large_h: float = minf(CameraView.SIZES[1] * 0.75 + CameraView.TITLE_H, total * 0.68)
+			v.max_height = large_h if v.is_large() else (total - MARGIN - large_h if other.is_large() else half)
+		v.inset_right = ins.z + MARGIN
+		v.inset_top = top
+		v.apply_layout()
+		top = v.offset_bottom + MARGIN
+
+
+## Only one window is large at a time.
+func _on_camera_size(v: CameraView) -> void:
+	if v.is_large():
+		(eye_view if v == camera_view else camera_view).set_large(false)
+	_layout()
 
 
 ## Tabs instead of a long list — easier on a phone; elements enlarged for fingers.
@@ -204,15 +232,29 @@ func _build_ui() -> void:
 	cb_shapes.toggled.connect(robot.set_collision_shapes_visible)
 	_cam_toggle = CheckButton.new(); _cam_toggle.text = "Camera"; _cam_toggle.button_pressed = true
 	row.add_child(_cam_toggle)
-	_cam_toggle.toggled.connect(_on_cam_toggled)
 
 	# video window on the right (OAK-D Lite, ws://<ip>:9091)
 	camera_view = CameraView.new()
 	camera_view.name = "CameraView"
 	layer.add_child(camera_view)
+	camera_view.size_toggled.connect(_on_camera_size.bind(camera_view))
+	_cam_toggle.toggled.connect(_on_cam_toggled.bind(camera_view))
+	# eye cameras, ws://<ip>:9091/eye_left and /eye_right; off at startup (~1.7 MB/s)
+	eye_view = CameraView.new()
+	eye_view.name = "EyeView"
+	eye_view.title_text = "Eye"
+	eye_view.sources = [["L", "eye_left"], ["R", "eye_right"]]
+	eye_view.visible = false
+	layer.add_child(eye_view)
+	eye_view.size_toggled.connect(_on_camera_size.bind(eye_view))
 	_block = CheckButton.new(); _block.text = "Block collisions"
 	_block.button_pressed = true
-	root.add_child(_block)
+	var row2 := HBoxContainer.new()
+	root.add_child(row2)
+	row2.add_child(_block)
+	_eye_toggle = CheckButton.new(); _eye_toggle.text = "Eye camera"
+	row2.add_child(_eye_toggle)
+	_eye_toggle.toggled.connect(_on_cam_toggled.bind(eye_view))
 
 	var tabs := HFlowContainer.new()
 	root.add_child(tabs)
@@ -859,6 +901,7 @@ func _on_connect_pressed() -> void:
 	if _conn_btn.text == "Disconnect":
 		link.disconnect_from_robot()
 		camera_view.disconnect_stream()
+		eye_view.disconnect_stream()
 		_conn_btn.text = "Connect"
 		_update_controls()
 		return
@@ -868,16 +911,19 @@ func _on_connect_pressed() -> void:
 	link.connect_to(_url.text)
 	if _cam_toggle.button_pressed:
 		camera_view.connect_to(_url.text)
+	if _eye_toggle.button_pressed:
+		eye_view.connect_to(_url.text)
 	_conn_btn.text = "Disconnect"
 
 
 ## A hidden camera window uses no traffic: the stream is switched off and on together with the window.
-func _on_cam_toggled(on: bool) -> void:
-	camera_view.visible = on
+func _on_cam_toggled(on: bool, view: CameraView) -> void:
+	view.visible = on
+	_layout()
 	if on and _conn_btn.text == "Disconnect":
-		camera_view.connect_to(_url.text)
+		view.connect_to(_url.text)
 	elif not on:
-		camera_view.disconnect_stream()
+		view.disconnect_stream()
 
 
 func _set_mode(m: RobotLink.Mode) -> void:
