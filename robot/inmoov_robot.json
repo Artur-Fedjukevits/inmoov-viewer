@@ -890,7 +890,7 @@
    ],
    "limit": {
     "lower": -1.570796,
-    "upper": 1.570796,
+    "upper": 2.234021,
     "velocity": 1.0,
     "effort": 10.0
    }
